@@ -682,14 +682,57 @@ public class AppWorkspaceJson extends JFrame {
             }
 
             DestSpecificationsModel model = mapper.readValue(mapper.writeValueAsString(data), DestSpecificationsModel.class);
+            if (model.getFrequency() > 0 && raw.getFrequency().intValue() != model.getFrequency()) {
+                throw new IllegalArgumentException("Serie " + seriesName + ": i dati grezzi sono stati letti con frequenza "
+                        + raw.getFrequency().intValue() + ", ma il modello JSON ha frequency " + model.getFrequency()
+                        + " (controllare le date del file dei dati grezzi)");
+            }
             TSmodelSetup tsModelSetup = new TSmodelSetup(model, context, regressorsDir + File.separator, raw);
             TramoSeatsSpecification spec = tsModelSetup.getTsSpec();
 
             CompositeResults rslt = TramoSeatsProcessingFactory.process(tsModelSetup.getTsData(), spec, context);
+            if (rslt == null || rslt.getData("sa", TsData.class) == null) {
+                throw new IllegalStateException(failureMessage(seriesName, tsModelSetup.getTsData(), spec, rslt));
+            }
             sink.accept(seriesName, tsModelSetup.getTsData(), spec, rslt);
             names.add(seriesName);
         }
         return names;
+    }
+
+    /**
+     * Messaggio per una serie che JD+ non riesce a elaborare: messaggi di JD+ e controllo dei dati
+     * (con la trasformazione logaritmica i valori devono essere tutti positivi: uno 0, un valore
+     * negativo o un codice di dato mancante come -99999 fanno fallire il preprocessing).
+     */
+    static String failureMessage(String seriesName, TsData data, TramoSeatsSpecification spec, CompositeResults rslt) {
+        StringBuilder sb = new StringBuilder("Serie " + seriesName + ": elaborazione JD+ non riuscita");
+        if (rslt != null && rslt.getProcessingInformation() != null && !rslt.getProcessingInformation().isEmpty()) {
+            sb.append(" ").append(rslt.getProcessingInformation());
+        }
+        List<String> nonPositive = new ArrayList<>();
+        int nNaN = 0;
+        for (int k = 0; k < data.getLength(); k++) {
+            double v = data.get(k);
+            if (Double.isNaN(v)) {
+                nNaN++;
+            } else if (v <= 0) {
+                nonPositive.add(data.getDomain().get(k) + " = " + v);
+            }
+        }
+        String fun = String.valueOf(spec.getTramoSpecification().getTransform().getFunction());
+        if (!nonPositive.isEmpty() && !"None".equals(fun)) {
+            sb.append(". Trasformazione ").append(fun).append(" con ").append(nonPositive.size())
+              .append(" valori nulli o negativi nei dati grezzi (es. codici di dato mancante come -99999): ")
+              .append(String.join(", ", nonPositive.subList(0, Math.min(10, nonPositive.size()))))
+              .append(nonPositive.size() > 10 ? ", ..." : "");
+        }
+        if (nNaN > 0) {
+            sb.append(". Valori mancanti nei dati: ").append(nNaN);
+        }
+        sb.append(". Dati: ").append(data.getStart()).append(" - ").append(data.getLastPeriod())
+          .append(", ").append(data.getLength()).append(" osservazioni");
+        return sb.toString();
     }
 
     // ------------------------------------------------------------------ esecuzione in background

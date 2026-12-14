@@ -298,6 +298,11 @@ public class DiagnosticReports {
         SeriesInfo(String name, TramoSeatsResults r) {
             this.name = name;
             TsData y = r.getData("y", TsData.class);
+            if (y == null) {
+                // JD+ non ha prodotto risultati (es. preprocessing fallito): errore chiaro invece di NullPointerException
+                throw new IllegalArgumentException("Serie " + name
+                        + ": elaborazione JD+ non riuscita (risultati incompleti), report diagnostici non producibili");
+            }
             // In R: freq <- 12 / frequency(get_indicators(x, "y")). get_indicators restituisce una lista,
             // per cui frequency() vale sempre 1 e la colonna Freq risultava sempre 12, anche per le serie
             // trimestrali. Qui si riporta la frequenza vera: per le mensili il valore e' identico (12).
